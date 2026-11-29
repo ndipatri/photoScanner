@@ -120,6 +120,7 @@ EDGE_T = 10               # gradient strength that counts as a photo's border
 EDGE_SUPPORT = 0.7        # fraction of a side that must lie on that border
 MAX_RECOVERED_FRAC = 0.35 # a recovered "photo" bigger than this is suspect
 SLIVER_FRAC = 0.005       # smaller blobs at the scan's edge are ignored entirely
+ROUGH_KINDS = ("partly-off", "off-scanner", "unsure")  # missed photos cropped roughly anyway
 CUTOFF_RATIO = 0.6        # a photo at the scan edge this much smaller than the
                           # page's other photos is treated as cut off
 _K15 = np.ones((15, 15), np.uint8)
@@ -417,6 +418,28 @@ class _Stack:
         self.hshingles = sum(self._hsup(y, l + mx, r - mx) >= 0.5 for y in self.ys)
         self.vshingles = sum(self._vsup(x, t + my, b - my) >= 0.5 for x in self.xs)
         self.axis = axis or ("h" if self.hshingles >= self.vshingles else "v")
+        self.edge_ys, self.edge_xs = [], []
+
+    def add_scan_edges(self):
+        """Let the scan's own edge stand in for a photo's missing side, so a
+        photo lying partly off the glass can still be cropped (and flagged).
+        Only for a stack searched square to the scan: tilted, its edge isn't
+        a straight row or column."""
+        if abs(self.angle) > 1e-6:
+            return
+        H, W = self.region.shape
+        on = self.region.copy()
+        k = 2 * LINE_TOL + 1
+        for y in (0, H - 1):
+            if on[y].mean() > 0.2:
+                self.eh[max(y - LINE_TOL, 0):y + LINE_TOL + 1] |= on[y].astype(np.uint8)
+                self.edge_ys.append(y)
+        for x in (0, W - 1):
+            if on[:, x].mean() > 0.2:
+                self.ev[:, max(x - LINE_TOL, 0):x + LINE_TOL + 1] |= on[:, x:x + 1].astype(np.uint8)
+                self.edge_xs.append(x)
+        self.hcs = np.pad(np.cumsum(self.eh, axis=1, dtype=np.int32), ((0, 0), (1, 0)))
+        self.vcs = np.pad(np.cumsum(self.ev, axis=0, dtype=np.int32), ((1, 0), (0, 0)))
 
     @staticmethod
     def skew(small, contour, centre, angle):
@@ -523,7 +546,7 @@ class _Stack:
         flo = min(lo, FRAMED_MIN_IN * self.ppi)
         short_max = POCKET_SHORT_MAX_IN * self.ppi
         big_lo, big_hi = BIG_PRINT_MIN_IN * self.ppi, BIG_PRINT_MAX_IN * self.ppi
-        xs, ys = np.array(self.xs, int), self.ys
+        xs, ys = np.array(sorted(self.xs + self.edge_xs), int), sorted(self.ys + self.edge_ys)
         H, W = self.mat.shape
         o1, o2 = max(int(FRAME_FROM_IN * self.ppi), 1), max(int(FRAME_TO_IN * self.ppi), 3)
         wi = self.white_ii
@@ -553,6 +576,10 @@ class _Stack:
                 # than a pocket photo, so its whole outline must be clean.
                 big = (np.minimum(w, h) >= big_lo) & (np.maximum(w, h) <= big_hi) & \
                     (np.minimum(VL, VR) >= BIG_PRINT_SIDES)
+                # A side on the scan's edge only ever stands in for a snapshot's.
+                if t in self.edge_ys or b in self.edge_ys:
+                    big[:] = False
+                big &= ~np.isin(L, self.edge_xs) & ~np.isin(R, self.edge_xs)
                 ok = pocket | big
                 L, R, big = L[ok], R[ok], big[ok]
                 mx = (R - L) * 0.1
@@ -689,10 +716,15 @@ def _pocket_photos(small, contour, ppi):
     for a in sorted({round(float(v), 2) for v in
                      np.r_[base.angle, a0 + np.arange(-POCKET_TILT, POCKET_TILT + 1e-6, 0.5)]}):
         st = _Stack(small, contour, ppi, a, base.axis)
+        st.add_scan_edges()
         stacks.append(st)
         cands += [(score, st, box, framed) for score, box, framed in st.candidates()]
-    rects, framed_ids = [], set()
-    for _, st, box, framed in sorted(cands, key=lambda c: -c[0]):
+    def at_edge(st, box):
+        return box[2] in st.edge_ys or box[3] in st.edge_ys or \
+            box[0] in st.edge_xs or box[1] in st.edge_xs
+    rects, framed_ids, partial = [], set(), []
+    # Whole photos first: a box running to the scan's edge only gets what's left.
+    for _, st, box, framed in sorted(cands, key=lambda c: (at_edge(c[1], c[2]), -c[0])):
         rect = st.to_page(box)
         area = rect[1][0] * rect[1][1]
         if any(_shared(rect, other) > 0.03 * area for other in rects):
@@ -703,13 +735,14 @@ def _pocket_photos(small, contour, ppi):
                if abs(o.angle - rect[2]) <= CROSS_TILT + 1e-6):
             continue
         rects.append(rect)
+        partial.append(at_edge(st, box))
         if framed:
             framed_ids.add(len(rects) - 1)
     rects = [_trim_rect(stacks, r, i in framed_ids) for i, r in enumerate(rects)]
     taken = np.zeros(small.shape[:2], np.uint8)
     for rect in rects:
         cv2.fillPoly(taken, [cv2.boxPoints(rect).astype(np.int32)], 1)
-    return rects, base.leftovers(taken)
+    return rects, base.leftovers(taken), partial
 
 
 def _trim_rect(stacks, rect, framed=False):
@@ -767,14 +800,15 @@ def _overlap(r1, r2):
     return cv2.contourArea(pts) if ret != cv2.INTERSECT_NONE and pts is not None else 0.0
 
 
-def find_photos(img, missed=None, recovered=None, pocketed=None):
+def find_photos(img, missed=None, recovered=None, pocketed=None, partial=None):
     """Return rotated rectangles (cv2.minAreaRect) for each photo, in full-res coords.
 
     Blobs that aren't rectangular enough (a photo merged with the sleeve edge,
     or with pale sky/snow along a side) go through _recover(); very big blobs
     that turn out to be a flip album's pocket stack go through _Stack. If
     `recovered` / `pocketed` are lists, the indexes (in the returned order) of
-    photos found those ways are stored in them. If `missed` is a list,
+    photos found those ways are stored in them, and in `partial` those of
+    pocket photos cropped up to the scan's edge (probably partly off the glass). If `missed` is a list,
     photo-sized regions that still couldn't be extracted are appended as dicts
     (rect, kind, area_frac, fill) for reporting."""
     scale = DETECT_WIDTH / img.shape[1]
@@ -785,7 +819,7 @@ def find_photos(img, missed=None, recovered=None, pocketed=None):
 
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     page_area = mask.shape[0] * mask.shape[1]
-    good, fixed, lost, slivers, pockets, extra_missed = [], [], [], [], [], []
+    good, fixed, lost, slivers, pockets, extra_missed, edge_cut = [], [], [], [], [], [], []
     for c in contours:
         area = cv2.contourArea(c)
         if area < MIN_AREA_FRAC * page_area:
@@ -804,8 +838,9 @@ def find_photos(img, missed=None, recovered=None, pocketed=None):
             if found and not found[0] and _fill(c) >= SINGLE_PRINT_FILL:
                 found = None
             if found:
-                boxes, rest = found
+                boxes, rest, part = found
                 pockets.extend(boxes)
+                edge_cut.extend(b for b, p in zip(boxes, part) if p)
                 for r, a, kind in rest:
                     extra_missed.append((r, kind, a / page_area, 1.0))
                 if not boxes:
@@ -832,6 +867,7 @@ def find_photos(img, missed=None, recovered=None, pocketed=None):
     good.extend(pockets)
     fixed_ids = {id(r) for r, _ in fixed}
     pocket_ids = {id(r) for r in pockets}
+    partial_ids = {id(r) for r in edge_cut}
 
     def to_full(r):
         (cx, cy), (w, h), ang = r
@@ -839,13 +875,15 @@ def find_photos(img, missed=None, recovered=None, pocketed=None):
 
     row_tol = img.shape[0] * 0.05
     key = lambda r: (round(r[0][1] / row_tol), r[0][0])
-    triples = sorted(((to_full(r), id(r) in fixed_ids, id(r) in pocket_ids) for r in good),
-                     key=lambda p: key(p[0]))
-    rects = [r for r, _, _ in triples]
+    triples = sorted(((to_full(r), id(r) in fixed_ids, id(r) in pocket_ids, id(r) in partial_ids)
+                      for r in good), key=lambda p: key(p[0]))
+    rects = [r for r, _, _, _ in triples]
     if recovered is not None:
-        recovered.extend(i for i, (_, was_fixed, _) in enumerate(triples) if was_fixed)
+        recovered.extend(i for i, (_, was_fixed, _, _) in enumerate(triples) if was_fixed)
     if pocketed is not None:
-        pocketed.extend(i for i, (_, _, in_pocket) in enumerate(triples) if in_pocket)
+        pocketed.extend(i for i, (_, _, in_pocket, _) in enumerate(triples) if in_pocket)
+    if partial is not None:
+        partial.extend(i for i, t in enumerate(triples) if t[3])
     if missed is not None:
         for kind, cs in (("irregular", lost), ("off-scanner", slivers)):
             for c in cs:
@@ -1091,7 +1129,7 @@ def write_report(out: Path, stamp: str, source: str, kept_at: str, img=None,
                   "  It stays in the scans folder and is retried if it changes;",
                   "  otherwise scan the page again.", ""]
     else:
-        lines.append(f"EXTRACTED ({len(names) - len(cutoff)})")
+        lines.append(f"EXTRACTED WHOLE ({len(names) - len(cutoff)})")
         for i, (n, r) in enumerate(zip(names, rects)):
             if i in cutoff:
                 continue
@@ -1104,11 +1142,11 @@ def write_report(out: Path, stamp: str, source: str, kept_at: str, img=None,
         lines.append("")
 
         if cutoff:
-            lines.append(f"CUT OFF BY THE SCANNER EDGE ({len(cutoff)}), saved but NOT uploaded")
+            lines.append(f"CUT OFF BY THE SCANNER EDGE ({len(cutoff)}), saved and uploaded: check them")
             for i in cutoff:
                 lines.append(f"  {names[i]}  {_where(rects[i], img.shape)}, {_size_text(rects[i])}")
-            lines += ["  These touch the edge of the scan and are much smaller than the",
-                      "  other photos on the page, so part of each is probably missing.", ""]
+            lines += ["  These run to the edge of the scan, so part of each is probably",
+                      "  missing (the photo was lying partly off the scanner glass).", ""]
 
         lines.append(f"MISSED ({len(missed)})")
         if not missed and not rects:
@@ -1121,6 +1159,9 @@ def write_report(out: Path, stamp: str, source: str, kept_at: str, img=None,
             r = m["rect"]
             lines.append(f"  {i}. {_where(r, img.shape)} of the page, {_size_text(r)} "
                          f"({m['area_frac'] * 100:.1f}% of the page)")
+            if m.get("saved_as"):
+                lines.append(f"     Roughly cropped anyway and uploaded as {m['saved_as']}:")
+                lines.append("     check it, it may be cut short or take in its neighbours.")
             if m.get("kind") == "off-scanner":
                 lines.append("     Only a small piece is on the scan, at its edge: the photo")
                 lines.append("     was probably lying mostly off the scanner glass.")
@@ -1149,8 +1190,9 @@ def write_report(out: Path, stamp: str, source: str, kept_at: str, img=None,
         "  - To see the detection again:",
         f"      python3 split_photos.py \"{kept_at}\" --keep --debug -o /tmp/check",
         "",
-        "This file, the marked-up image and *_CUTOFF.jpg files are not uploaded",
-        "to Google Photos; delete them once you've dealt with the scan.",
+        "This file and the marked-up image are not uploaded to Google Photos;",
+        "delete them once you've dealt with the scan. The *_partial.jpg photos",
+        "are uploaded: delete any you don't want from the album.",
     ]
     report.write_text("\n".join(lines) + "\n")
     return report
@@ -1161,14 +1203,18 @@ def process(f: Path, args, tmp: Path):
     out = Path(args.out).expanduser() if args.out else f.parent / "photos"
     out.mkdir(parents=True, exist_ok=True)
     img = load_page(f, tmp)
-    missed, recovered, pocketed = [], [], []
-    rects = find_photos(img, missed, recovered, pocketed)
-    cutoff = cut_off(rects, img.shape)
+    missed, recovered, pocketed, partial = [], [], [], []
+    rects = find_photos(img, missed, recovered, pocketed, partial)
+    cutoff = sorted(set(cut_off(rects, img.shape)) | set(partial))
     stamp = scan_stamp(f)
     names, turned, brightened = [], [], []
-    for i, r in enumerate(rects):
-        # Cut-off photos are kept for reference but named so they aren't uploaded.
-        dest = unused_name(out, f"{stamp}_{i + 1}" + ("_CUTOFF" if i in cutoff else ""), ".jpg")
+    # Photos that are probably partly off the glass, or whose edges weren't
+    # clear, are cropped anyway (roughly, from the region found) and uploaded
+    # with the rest, so they can be judged by eye; the report lists them.
+    rough = [m for m in missed if m["kind"] in ROUGH_KINDS]
+    for i, r in enumerate(list(rects) + [m["rect"] for m in rough]):
+        dest = unused_name(out, f"{stamp}_{i + 1}" + ("_partial" if i in cutoff or i >= len(rects) else ""),
+                           ".jpg")
         photo = crop_rect(img, r)
         angle = 0 if args.no_rotate else upright_turn(photo)
         if angle:
@@ -1179,7 +1225,10 @@ def process(f: Path, args, tmp: Path):
             if lifted:
                 brightened.append(dest.name)
         cv2.imwrite(str(dest), photo, [cv2.IMWRITE_JPEG_QUALITY, 95])
-        names.append(dest.name)
+        if i < len(rects):
+            names.append(dest.name)
+        else:
+            rough[i - len(rects)]["saved_as"] = dest.name
     if args.debug:
         cv2.imwrite(str(unused_name(out, f"{stamp}_boxes", ".jpg")),
                     draw_boxes(img, rects, missed, cutoff))
@@ -1195,9 +1244,10 @@ def process(f: Path, args, tmp: Path):
     extra = ", ".join(s for s in (f"{len(recovered)} recovered" if recovered else "",
                                   f"{len(pocketed)} from a pocket stack" if pocketed else "") if s)
     extra = f" ({extra})" if extra else ""
-    print(f"{f.name}: {len(rects) - len(cutoff)} photo(s){extra} -> "
-          f"{', '.join(n for i, n in enumerate(names) if i not in cutoff) or 'none'}{moved}",
+    print(f"{f.name}: {len(rects)} photo(s){extra} -> {', '.join(names) or 'none'}{moved}",
           flush=True)
+    if rough:
+        print(f"  roughly cropped: {', '.join(m['saved_as'] for m in rough)}", flush=True)
     if turned:
         print(f"  turned upright: {', '.join(turned)}", flush=True)
     if brightened:
