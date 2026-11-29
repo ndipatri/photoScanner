@@ -1567,7 +1567,7 @@
       6825
      ]
     ],
-    "grade": "bad"
+    "grade": "good"
    }
   ],
   "crops": [
@@ -1618,20 +1618,20 @@
    {
     "quad": [
      [
-      3005,
-      6974
+      2980,
+      6928
      ],
      [
-      3022,
-      4961
+      3015,
+      4949
      ],
      [
-      4427,
-      4973
+      4908,
+      4982
      ],
      [
-      4410,
-      6986
+      4873,
+      6962
      ]
     ],
     "turn": 0,
@@ -1639,7 +1639,7 @@
    }
   ],
   "missed": [
-   "partly-off"
+   "unsure"
   ]
  },
  "scan-83": {
@@ -1970,6 +1970,7 @@
   ],
   "missed": [
    "partly-off",
+   "partly-off",
    "partly-off"
   ]
  },
@@ -2268,5 +2269,268 @@
     "grade": "good"
    }
   ]
+ },
+ "scan-157": {
+  "album": "prints on ribbed orange paper",
+  "note": "Baby photos on striped paper; two prints run off the right edge. The stripes used to make crops spread onto the paper and a duplicate crop.",
+  "truth": [
+   {
+    "label": "baby on couch",
+    "quad": [
+     [
+      376,
+      2083
+     ],
+     [
+      376,
+      207
+     ],
+     [
+      3278,
+      207
+     ],
+     [
+      3278,
+      2083
+     ]
+    ],
+    "grade": "good"
+   },
+   {
+    "label": "feeding the baby",
+    "quad": [
+     [
+      411,
+      4705
+     ],
+     [
+      395,
+      2804
+     ],
+     [
+      3288,
+      2779
+     ],
+     [
+      3305,
+      4680
+     ]
+    ],
+    "grade": "good"
+   },
+   {
+    "label": "changing table",
+    "quad": [
+     [
+      446,
+      6986
+     ],
+     [
+      393,
+      4965
+     ],
+     [
+      3277,
+      4890
+     ],
+     [
+      3330,
+      6910
+     ]
+    ],
+    "grade": "good"
+   }
+  ],
+  "crops": [
+   {
+    "quad": [
+     [
+      376,
+      2083
+     ],
+     [
+      376,
+      207
+     ],
+     [
+      3278,
+      207
+     ],
+     [
+      3278,
+      2083
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      411,
+      4705
+     ],
+     [
+      395,
+      2804
+     ],
+     [
+      3288,
+      2779
+     ],
+     [
+      3305,
+      4680
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      446,
+      6986
+     ],
+     [
+      393,
+      4965
+     ],
+     [
+      3277,
+      4890
+     ],
+     [
+      3330,
+      6910
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   }
+  ],
+  "missed": [
+   "partly-off",
+   "partly-off"
+  ]
+ },
+ "scan-158": {
+  "album": "prints on ribbed orange paper",
+  "note": "Man holding the twins: his pale wall was trimmed off the top as if it were mat. Christening photo still loses the pale door on its right.",
+  "truth": [
+   {
+    "label": "twins on couch",
+    "quad": [
+     [
+      656,
+      4560
+     ],
+     [
+      590,
+      2676
+     ],
+     [
+      3370,
+      2579
+     ],
+     [
+      3436,
+      4463
+     ]
+    ],
+    "grade": "good"
+   },
+   {
+    "label": "man holding the twins",
+    "quad": [
+     [
+      678,
+      6845
+     ],
+     [
+      661,
+      4943
+     ],
+     [
+      3455,
+      4919
+     ],
+     [
+      3472,
+      6820
+     ]
+    ],
+    "grade": "good"
+   }
+  ],
+  "crops": [
+   {
+    "quad": [
+     [
+      727,
+      2076
+     ],
+     [
+      763,
+      47
+     ],
+     [
+      2974,
+      85
+     ],
+     [
+      2938,
+      2115
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      656,
+      4560
+     ],
+     [
+      590,
+      2676
+     ],
+     [
+      3370,
+      2579
+     ],
+     [
+      3436,
+      4463
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      678,
+      6845
+     ],
+     [
+      661,
+      4943
+     ],
+     [
+      3455,
+      4919
+     ],
+     [
+      3472,
+      6820
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   }
+  ],
+  "missed": []
  }
 }
