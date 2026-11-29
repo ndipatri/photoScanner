@@ -292,6 +292,11 @@ BIG_PRINT_MAX_MAT = 0.45  # its pale skies, tablecloths and walls may look like 
 BIG_PRINT_TRIM = 0.8      # edge strips this full of plain page/mat are cut off it,
 BIG_PRINT_TRIM_IN = 0.2   # up to this much per side
 PAGE_SAT = 100            # tan album paper is at least this saturated
+STRIPE_IN = 0.08          # ribbed album paper: fine stripes this far apart, which
+STRIPE_SD = 8.0           # vary this much close up but are flat (below
+STRIPE_FLAT = 3.0         # this) once blurred over one stripe
+STRIPED_PAGE = 0.05       # a page with this much ribbed paper is one
+FADED_V = 235             # ribbed paper faded to near white (prints' walls are darker)
 
 
 def _longest_run(b):
@@ -373,6 +378,25 @@ class _Stack:
         # Around a big print: mat, or the album page itself (tan paper more
         # saturated than an old sepia print).
         self.page = mat | ((hue >= 8) & (hue <= 22) & (sat >= PAGE_SAT) & (val >= 150))
+        # Ribbed orange album paper: fine stripes, never flat close up, so
+        # it isn't mat above; blurred over one stripe it is flat and saturated.
+        n = max(int(STRIPE_IN * ppi), 3) | 1
+        bl = cv2.blur(col, (n, n))
+        bh = cv2.cvtColor(bl, cv2.COLOR_BGR2HSV)
+        bg = cv2.cvtColor(bl, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+        def sd(a, k):
+            mu = cv2.blur(a, (k, k))
+            return np.sqrt(np.maximum(cv2.blur(a * a, (k, k)) - mu * mu, 0))
+        self.stripes = (sd(gray.astype(np.float32), n) > STRIPE_SD) & (sd(bg, n) < STRIPE_FLAT) & \
+            (bh[..., 0] >= 8) & (bh[..., 0] <= 22) & (bh[..., 1] >= PAGE_SAT) & (bh[..., 2] >= 200)
+        mat |= self.stripes
+        self.mat = mat
+        self.plain |= self.stripes
+        self.score_ii = cv2.integral(np.where(mat, -MAT_PENALTY, 1.0))
+        self.mat_ii = cv2.integral(mat.astype(np.float64))
+        self.page |= self.stripes
+        self.bright = val >= FADED_V
         self.page_ii = cv2.integral(self.page.astype(np.float64))
         # A print's white border, often yellowed to cream; pink mat is redder.
         white = (val > WHITE_V) & ((sat < WHITE_SAT) | (hue >= CREAM_HUE) & (hue <= 30) & (sat < 120))
@@ -571,7 +595,7 @@ class _Stack:
         c = cv2.invertAffineTransform(self.M) @ np.array([(l + r) / 2, (t + b) / 2, 1.0])
         return (float(c[0]), float(c[1])), (float(r - l), float(b - t)), self.angle
 
-    def trim(self, box):
+    def trim(self, box, framed=False):
         """Pull each side of `box` in past rows/columns that are mostly mat:
         a pocket edge found where the photo's own edge was too faint. A big
         print also loses edge strips that are almost all plain page (the tan
@@ -584,6 +608,10 @@ class _Stack:
             # look like page too, and cutting them took people's heads off
             plain, most = self.page, BIG_PRINT_TRIM
             lim = int(BIG_PRINT_TRIM_IN * self.ppi)
+        elif framed:
+            # a print framed in white ends at its frame: pale walls and skies
+            # along its edge are its own, only album paper is cut off
+            plain = self.stripes
         cols = plain[t:b, l:r].mean(axis=0)
         rows = plain[t:b, l:r].mean(axis=1)
 
@@ -619,6 +647,13 @@ class _Stack:
         enough to crop). Thin pocket strips and the uncovered parts of photos
         tucked under others are ignored."""
         content = (self.region & ~self.plain).astype(np.uint8) * 255
+        if self.stripes.mean() >= STRIPED_PAGE:
+            # On ribbed paper everything but the paper is print: a print's
+            # pale walls and skies count too, or a pale print would go
+            # unreported. Paper faded where a print once lay is near white.
+            k = max(int(STRIPE_IN * self.ppi), 3)
+            paper = cv2.dilate(self.stripes.astype(np.uint8), np.ones((k, k), np.uint8)) > 0
+            content = (self.region & ~paper & ~self.bright).astype(np.uint8) * 255
         pad = 2 * int(0.1 * self.ppi) + 1
         H, W = taken.shape
         taken = cv2.warpAffine(taken, self.M, (W, H), flags=cv2.INTER_NEAREST)
@@ -656,7 +691,7 @@ def _pocket_photos(small, contour, ppi):
         st = _Stack(small, contour, ppi, a, base.axis)
         stacks.append(st)
         cands += [(score, st, box, framed) for score, box, framed in st.candidates()]
-    rects = []
+    rects, framed_ids = [], set()
     for _, st, box, framed in sorted(cands, key=lambda c: -c[0]):
         rect = st.to_page(box)
         area = rect[1][0] * rect[1][1]
@@ -668,19 +703,21 @@ def _pocket_photos(small, contour, ppi):
                if abs(o.angle - rect[2]) <= CROSS_TILT + 1e-6):
             continue
         rects.append(rect)
-    rects = [_trim_rect(stacks, r) for r in rects]
+        if framed:
+            framed_ids.add(len(rects) - 1)
+    rects = [_trim_rect(stacks, r, i in framed_ids) for i, r in enumerate(rects)]
     taken = np.zeros(small.shape[:2], np.uint8)
     for rect in rects:
         cv2.fillPoly(taken, [cv2.boxPoints(rect).astype(np.int32)], 1)
     return rects, base.leftovers(taken)
 
 
-def _trim_rect(stacks, rect):
+def _trim_rect(stacks, rect, framed=False):
     """Trim a chosen photo with the stack searched closest to its angle."""
     st = min(stacks, key=lambda o: abs(o.angle - rect[2]))
     c = st.M @ np.array([rect[0][0], rect[0][1], 1.0])
     (w, h) = rect[1]
-    l, r, t, b = st.trim((c[0] - w / 2, c[0] + w / 2, c[1] - h / 2, c[1] + h / 2))
+    l, r, t, b = st.trim((c[0] - w / 2, c[0] + w / 2, c[1] - h / 2, c[1] + h / 2), framed)
     c2 = cv2.invertAffineTransform(st.M) @ np.array([(l + r) / 2, (t + b) / 2, 1.0])
     return (float(c2[0]), float(c2[1])), (float(r - l), float(b - t)), rect[2]
 
