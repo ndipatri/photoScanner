@@ -128,7 +128,7 @@ That's it. Scan a page and check the **Photo Album Scans** album in Google Photo
 
   Next to it, `<scan-time>_PROBLEM_boxes.jpg` shows the page with extracted photos boxed in red, cut-off ones in magenta and missed ones in yellow.
 
-  A cut-off photo, meaning one that touches the edge of the scan and is much smaller than the others on the page, is saved as `…_CUTOFF.jpg` so you have it, but it isn't uploaded. Neither are the report and the marked-up page. Delete them once you've rescanned the page or cropped the photo by hand.
+  A cut-off photo, meaning one that runs to the edge of the scan (it was lying partly off the glass), is still cropped, saved as `…_partial.jpg` and uploaded, so you can judge it yourself. So is a missed photo that was lying partly off the glass or whose edges weren't clear: it is cropped roughly from the region found, and may be cut short or take in a bit of its neighbours. Delete any you don't want from the album. The report and the marked-up page aren't uploaded; delete them once you've dealt with the scan. (Older scans' `…_CUTOFF.jpg` files stay un-uploaded.)
 - **A page split wrong:** run `python3 split_photos.py ~/scans/done/scan-3.pdf --keep --debug -o /tmp/check` on the scan in question. `/tmp/check` then contains the crops, plus a picture of the page with red boxes around the photos it found.
 - **The log says you're not signed in:** run `python3 split_photos.py --photos-login` again.
 - **Different album:** reinstall with `--album "Grandma's album"`. The script creates the album the first time it uploads to it.

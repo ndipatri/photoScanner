@@ -60,9 +60,9 @@ def iou(p, q, shape):
 def run_page(path, tmp):
     """What split_photos does with one scan: crops, report kinds, turns."""
     img = sp.load_page(path, tmp)
-    missed = []
-    rects = sp.find_photos(img, missed)
-    cutoff = set(sp.cut_off(rects, img.shape))
+    missed, partial = [], []
+    rects = sp.find_photos(img, missed, partial=partial)
+    cutoff = set(sp.cut_off(rects, img.shape)) | set(partial)
     crops = []
     for i, r in enumerate(rects):
         turn = sp.upright_turn(sp.crop_rect(img, r))

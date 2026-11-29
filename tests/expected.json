@@ -2532,5 +2532,178 @@
    }
   ],
   "missed": []
+ },
+ "scan-181": {
+  "album": "prints on ribbed yellow paper",
+  "note": "Overlapping prints; the dining room runs off the right edge and is cropped up to the scan's edge (flagged as cut off). The boys and the girls in pajamas are partly hidden and still left out.",
+  "crops": [
+   {
+    "quad": [
+     [
+      186,
+      2071
+     ],
+     [
+      186,
+      198
+     ],
+     [
+      2873,
+      198
+     ],
+     [
+      2873,
+      2071
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      2873,
+      2662
+     ],
+     [
+      2873,
+      699
+     ],
+     [
+      4956,
+      699
+     ],
+     [
+      4956,
+      2662
+     ]
+    ],
+    "turn": 0,
+    "cut_off": true
+   },
+   {
+    "quad": [
+     [
+      288,
+      5260
+     ],
+     [
+      262,
+      2231
+     ],
+     [
+      2250,
+      2213
+     ],
+     [
+      2276,
+      5243
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      2345,
+      6975
+     ],
+     [
+      2380,
+      4979
+     ],
+     [
+      4252,
+      5012
+     ],
+     [
+      4217,
+      7008
+     ]
+    ],
+    "turn": 180,
+    "cut_off": false
+   }
+  ],
+  "missed": [
+   "partly-off"
+  ]
+ },
+ "scan-183": {
+  "album": "flip album, prints on striped paper",
+  "note": "Album page lying partly off the glass: the family at the table and the girls by the lamp are cropped up to the scan's edge and flagged as cut off.",
+  "crops": [
+   {
+    "quad": [
+     [
+      647,
+      4745
+     ],
+     [
+      705,
+      1695
+     ],
+     [
+      2912,
+      1738
+     ],
+     [
+      2854,
+      4788
+     ]
+    ],
+    "turn": 90,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      665,
+      7010
+     ],
+     [
+      665,
+      4774
+     ],
+     [
+      2790,
+      4774
+     ],
+     [
+      2790,
+      7010
+     ]
+    ],
+    "turn": 90,
+    "cut_off": true
+   },
+   {
+    "quad": [
+     [
+      2943,
+      7010
+     ],
+     [
+      2943,
+      4960
+     ],
+     [
+      4956,
+      4960
+     ],
+     [
+      4956,
+      7010
+     ]
+    ],
+    "turn": 0,
+    "cut_off": true
+   }
+  ],
+  "missed": [
+   "partly-off",
+   "partly-off"
+  ]
  }
 }
