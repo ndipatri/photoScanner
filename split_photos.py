@@ -195,6 +195,87 @@ def _snap_to_edges(gray, rect):
     return (float(c[0]), float(c[1])), (x1 - x0, y1 - y0), a
 
 
+CARD_MAX_IN = 1.6         # a mounting card's margin is at most this wide
+CARD_BAND_IN = 0.06       # its colour is sampled this far in from the crop's edge
+CARD_HUE = (8, 30)        # cream card: yellowish...
+CARD_SAT = (20, 90)       # ...and tinted, unlike a grey sky or white wall
+CARD_DIST = 25            # colour distance (BGR) still counted as card
+CARD_ROW = 0.5            # a row/column at least this much card belongs to it
+CARD_EDGE = 0.6           # the print's edge must run along this much of the cut
+
+
+def _trim_card(small, rect, ppi):
+    """Cut off the pale card a print is mounted on (punched cream album
+    cards pass the colour test, so the card comes out as part of the photo).
+    Each side moves in past lines that are mostly flat and of that side's
+    card colour, but only to a straight edge (the print's own border): a
+    pale sky or wall without one stops it."""
+    (cx, cy), (w, h), a = _upright(rect)
+    M = cv2.getRotationMatrix2D((cx, cy), a, 1.0)
+    H, W = small.shape[:2]
+    col = cv2.warpAffine(small, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=(255, 255, 255))
+    x0, x1 = max(int(round(cx - w / 2)), 0), min(int(round(cx + w / 2)), W)
+    y0, y1 = max(int(round(cy - h / 2)), 0), min(int(round(cy + h / 2)), H)
+    crop = col[y0:y1, x0:x1].astype(np.float32)
+    ch, cw = crop.shape[:2]
+    if ch < 20 or cw < 20:
+        return rect
+    g = cv2.cvtColor(crop.astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    mu = cv2.blur(g, (7, 7))
+    flat = np.sqrt(np.maximum(cv2.blur(g * g, (7, 7)) - mu * mu, 0)) < 4
+    gb = cv2.GaussianBlur(g, (5, 5), 0)
+    gy = np.abs(cv2.Sobel(gb, cv2.CV_32F, 0, 1, ksize=3)) / 4 > EDGE_T
+    gx = np.abs(cv2.Sobel(gb, cv2.CV_32F, 1, 0, ksize=3)) / 4 > EDGE_T
+    lim, skip, b = int(CARD_MAX_IN * ppi), max(int(0.1 * ppi), 4), max(int(CARD_BAND_IN * ppi), 3)
+
+    def side(px, fl, ed):
+        """px, fl, ed: the crop turned so this side is row 0. Rows to cut."""
+        n_rows, n_cols = px.shape[:2]
+        m = n_cols // 10
+        depth = min(lim, n_rows // 3)
+        # the card's colour, sampled just inside the crop's edge (or a little
+        # further in, past a shadow or the scanner's white beyond the card)
+        for off in range(0, 4 * b, b):
+            ref = np.median(px[off:off + skip + b, m:n_cols - m].reshape(-1, 3), axis=0)
+            hv = cv2.cvtColor(np.uint8([[ref]]), cv2.COLOR_BGR2HSV)[0, 0]
+            if hv[2] >= 200 and CARD_SAT[0] <= hv[1] <= CARD_SAT[1] and CARD_HUE[0] <= hv[0] <= CARD_HUE[1]:
+                break
+        else:
+            return 0                    # not a cream card (a pale sky or white wall)
+        ph = cv2.cvtColor(px[:depth, m:n_cols - m].astype(np.uint8), cv2.COLOR_BGR2HSV).astype(int)
+        card = (np.abs(ph[..., 0] - int(hv[0])) <= 4) & (np.abs(ph[..., 1] - int(hv[1])) <= 20) & \
+            (ph[..., 2] >= int(hv[2]) - 25) & fl[:depth, m:n_cols - m]
+        frac = card.mean(axis=1)
+        n = next((k for k in range(min(off + skip, depth)) if frac[k] >= CARD_ROW), None)
+        if n is None:
+            return 0
+        line = ed[:depth + 4, m:n_cols - m].mean(axis=1)
+        # the card ends where its colour does, or at the first straight edge
+        # (the print's border: a sky as pale as the card lies beyond it)
+        while n < depth and frac[n] >= CARD_ROW and line[n] < CARD_EDGE:
+            n += 1
+        edge = max((ed[max(k - 2, 0):k + 3, m:n_cols - m].max(axis=0).mean()
+                    for k in range(max(n - 3, 0), min(n + 4, n_rows))), default=0)
+        return n if edge >= CARD_EDGE else 0
+    t, bm, l, r = 0, ch, 0, cw
+    done = [False] * 4
+    for _ in range(2):              # a cut side changes the span the others are judged on
+        sub, f, ey, ex = crop[t:bm, l:r], flat[t:bm, l:r], gy[t:bm, l:r], gx[t:bm, l:r]
+        # a side already cut ends at the print's border: never cut it again
+        d = [0 if done[0] else side(sub, f, ey),
+             0 if done[1] else side(sub[::-1], f[::-1], ey[::-1]),
+             0 if done[2] else side(sub.transpose(1, 0, 2), f.T, ex.T),
+             0 if done[3] else side(sub.transpose(1, 0, 2)[::-1], f.T[::-1], ex.T[::-1])]
+        t, bm, l, r = t + d[0], bm - d[1], l + d[2], r - d[3]
+        done = [x or bool(v) for x, v in zip(done, d)]
+        if not any(d):
+            break
+    if (t, bm, l, r) == (0, ch, 0, cw) or (r - l) * (bm - t) < 0.4 * cw * ch:
+        return rect
+    c = cv2.invertAffineTransform(M) @ np.array([x0 + (l + r) / 2, y0 + (t + bm) / 2, 1.0])
+    return (float(c[0]), float(c[1])), (float(r - l), float(bm - t)), a
+
+
 def _recover(hsv, gray, c, page_area):
     """Try to find the photo inside a blob that isn't rectangular enough.
     Returns a rect (detection coords) or None."""
@@ -847,10 +928,11 @@ def find_photos(img, missed=None, recovered=None, pocketed=None, partial=None):
                     extra_missed.append((cv2.minAreaRect(c), "stack", area / page_area, _fill(c)))
                 continue
         if _fill(c) >= MIN_FILL:
-            good.append(cv2.minAreaRect(c))
+            good.append(_trim_card(small, cv2.minAreaRect(c), page_dpi * scale))
             continue
         r = _recover(hsv, gray, c, page_area)
         if r:
+            r = _trim_card(small, r, page_dpi * scale)
             fixed.append((r, c))
         else:
             lost.append(c)
