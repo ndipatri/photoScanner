@@ -2705,5 +2705,151 @@
    "partly-off",
    "partly-off"
   ]
+ },
+ "scan-202": {
+  "album": "prints on punched cream cards",
+  "note": "Each print is mounted on a cream card with a binder hole; the card passed the colour test and was kept around every photo. It is now trimmed back to the print's edge.",
+  "crops": [
+   {
+    "quad": [
+     [
+      935,
+      2273
+     ],
+     [
+      985,
+      153
+     ],
+     [
+      3166,
+      204
+     ],
+     [
+      3117,
+      2324
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      419,
+      4679
+     ],
+     [
+      471,
+      2538
+     ],
+     [
+      3153,
+      2603
+     ],
+     [
+      3101,
+      4744
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      408,
+      6981
+     ],
+     [
+      451,
+      4840
+     ],
+     [
+      3121,
+      4893
+     ],
+     [
+      3078,
+      7034
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   }
+  ],
+  "missed": []
+ },
+ "scan-212": {
+  "album": "prints on punched cream cards",
+  "note": "Grand Canyon prints on cream cards. The skies are as pale as the card: trimming must stop at the print's edge, not run into the sky.",
+  "crops": [
+   {
+    "quad": [
+     [
+      -15,
+      2390
+     ],
+     [
+      49,
+      85
+     ],
+     [
+      3528,
+      182
+     ],
+     [
+      3464,
+      2487
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      775,
+      4696
+     ],
+     [
+      827,
+      2539
+     ],
+     [
+      3484,
+      2602
+     ],
+     [
+      3432,
+      4759
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   },
+   {
+    "quad": [
+     [
+      803,
+      6985
+     ],
+     [
+      859,
+      4837
+     ],
+     [
+      3507,
+      4905
+     ],
+     [
+      3452,
+      7054
+     ]
+    ],
+    "turn": 0,
+    "cut_off": false
+   }
+  ],
+  "missed": []
  }
 }
